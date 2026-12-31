@@ -445,6 +445,66 @@ class MovieBoxV3Client(
         )
     }
 
+    suspend fun fetchPlayInfoFallback(
+        subjectId: String,
+        season: Int = 0,
+        episode: Int = 0,
+    ): List<StreamResource> {
+        if (runtimeToken.isNullOrBlank()) {
+            warmUpSession()
+        }
+        val data = getApiData(
+            path = MovieBoxConfig.PLAY_INFO_V2_PATH,
+            params = linkedMapOf(
+                "subjectId" to subjectId,
+                "se" to season.coerceAtLeast(0).toString(),
+                "ep" to episode.coerceAtLeast(0).toString(),
+            ),
+        )
+        val subjectTitle = data.optStringClean("title")
+        val streamsArr = data.optJSONArray("streams") ?: return emptyList()
+        val streams = mutableListOf<StreamResource>()
+        for (i in 0 until streamsArr.length()) {
+            val obj = streamsArr.optJSONObject(i) ?: continue
+            val url = obj.optStringClean("url")
+            if (!url.startsWith("http://") && !url.startsWith("https://")) continue
+
+            val signCookie = obj.optStringClean("signCookie")
+            val headers = if (signCookie.isNotBlank()) {
+                mapOf("Cookie" to signCookie)
+            } else {
+                emptyMap()
+            }
+
+            val resFromPath = Regex("""/(\d{3,4})p/""", RegexOption.IGNORE_CASE)
+                .find(url)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toIntOrNull()
+            val maxListedRes = obj.optStringClean("resolutions")
+                .split(',')
+                .mapNotNull { it.trim().toIntOrNull() }
+                .maxOrNull()
+            val resolvedRes = resFromPath ?: maxListedRes ?: 480
+
+            streams.add(
+                StreamResource(
+                    resourceId = obj.optStringClean("id"),
+                    url = url,
+                    title = subjectTitle,
+                    resolution = resolvedRes,
+                    codec = obj.optStringClean("codecName"),
+                    season = season.coerceAtLeast(0),
+                    episode = episode.coerceAtLeast(0),
+                    durationSeconds = obj.optIntSafe("duration"),
+                    sizeBytes = obj.optLongSafe("size"),
+                    headers = headers,
+                ),
+            )
+        }
+        return streams
+    }
+
     suspend fun fetchCaptions(subjectId: String, resourceId: String): List<SubtitleTrack> {
         if (resourceId.isBlank()) return emptyList()
         if (runtimeToken.isNullOrBlank()) {

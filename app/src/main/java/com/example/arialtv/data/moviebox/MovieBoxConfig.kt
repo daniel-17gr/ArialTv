@@ -28,6 +28,7 @@ object MovieBoxConfig {
     const val SUBJECT_GET_PATH = "/wefeed-mobile-bff/subject-api/get"
     const val SEASON_INFO_PATH = "/wefeed-mobile-bff/subject-api/season-info"
     const val RESOURCE_PATH = "/wefeed-mobile-bff/subject-api/resource"
+    const val PLAY_INFO_V2_PATH = "/wefeed-mobile-bff/subject-api/play-info/v2"
     const val EXT_CAPTIONS_PATH = "/wefeed-mobile-bff/subject-api/get-ext-captions"
 
     const val CDN_USER_AGENT = "okhttp/4.12.0"

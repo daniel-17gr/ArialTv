@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.arialtv"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.7.1"
+        versionCode = 10
+        versionName = "1.7.2"
     }
 
     buildTypes {
@@ -62,6 +62,7 @@ dependencies {
     implementation(libs.androidx.tv.material)
 
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.dash)
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.ui)

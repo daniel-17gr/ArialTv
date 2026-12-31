@@ -580,8 +580,11 @@ fun PlayerScreen(
             currentPositionMs = resumeAt
 
             val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(stream.url))
-            if (stream.url.contains(".m3u8", ignoreCase = true)) {
-                mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            when {
+                stream.url.contains(".m3u8", ignoreCase = true) ->
+                    mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                stream.url.contains(".mpd", ignoreCase = true) ->
+                    mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
             }
             if (selectedSubtitle != null && selectedSubtitle.url.isNotBlank()) {
                 val shiftedFile = if (subtitleOffsetMs != 0L) {

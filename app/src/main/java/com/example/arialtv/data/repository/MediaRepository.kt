@@ -1088,7 +1088,29 @@ class MediaRepository(
             }
         }
 
-        val uniqueStreams = collectedStreams.distinctBy { "${it.url}_${it.resolution}_${it.season}_${it.episode}" }
+        val uniqueStreams = collectedStreams
+            .distinctBy { "${it.url}_${it.resolution}_${it.season}_${it.episode}" }
+            .ifEmpty {
+                safeCall {
+                    v3Client.fetchPlayInfoFallback(
+                        subjectId = resolvedSubjectId,
+                        season = targetSeason,
+                        episode = targetEpisode,
+                    )
+                }.orEmpty().ifEmpty {
+                    if (resolvedSubjectId != item.id) {
+                        safeCall {
+                            v3Client.fetchPlayInfoFallback(
+                                subjectId = item.id,
+                                season = targetSeason,
+                                episode = targetEpisode,
+                            )
+                        }.orEmpty()
+                    } else {
+                        emptyList()
+                    }
+                }
+            }
         if (uniqueStreams.isEmpty()) {
             throw MovieBoxApiException("No playable streams were found for \"${item.title}\".")
         }
