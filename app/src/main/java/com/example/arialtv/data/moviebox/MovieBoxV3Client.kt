@@ -462,47 +462,53 @@ class MovieBoxV3Client(
             ),
         )
         val subjectTitle = data.optStringClean("title")
-        val streamsArr = data.optJSONArray("streams") ?: return emptyList()
         val streams = mutableListOf<StreamResource>()
-        for (i in 0 until streamsArr.length()) {
-            val obj = streamsArr.optJSONObject(i) ?: continue
-            val url = obj.optStringClean("url")
-            if (!url.startsWith("http://") && !url.startsWith("https://")) continue
 
-            val signCookie = obj.optStringClean("signCookie")
-            val headers = if (signCookie.isNotBlank()) {
-                mapOf("Cookie" to signCookie)
-            } else {
-                emptyMap()
+        fun parsePlayInfoArray(array: JSONArray?, defaultCodec: String) {
+            if (array == null) return
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val url = obj.optStringClean("url")
+                if (!url.startsWith("http://") && !url.startsWith("https://")) continue
+
+                val signCookie = obj.optStringClean("signCookie")
+                val headers = if (signCookie.isNotBlank()) {
+                    mapOf("Cookie" to signCookie)
+                } else {
+                    emptyMap()
+                }
+
+                val resFromPath = Regex("""/(\d{3,4})p/""", RegexOption.IGNORE_CASE)
+                    .find(url)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.toIntOrNull()
+                val maxListedRes = obj.optStringClean("resolutions")
+                    .split(',')
+                    .mapNotNull { it.trim().toIntOrNull() }
+                    .maxOrNull()
+                val resolvedRes = resFromPath ?: maxListedRes ?: 480
+
+                streams.add(
+                    StreamResource(
+                        resourceId = obj.optStringClean("id").ifBlank { "pi_${defaultCodec}_$i" },
+                        url = url,
+                        title = subjectTitle,
+                        resolution = resolvedRes,
+                        codec = obj.optStringClean("codecName").ifBlank { defaultCodec },
+                        season = season.coerceAtLeast(0),
+                        episode = episode.coerceAtLeast(0),
+                        durationSeconds = obj.optIntSafe("duration"),
+                        sizeBytes = obj.optLongSafe("size"),
+                        headers = headers,
+                    ),
+                )
             }
-
-            val resFromPath = Regex("""/(\d{3,4})p/""", RegexOption.IGNORE_CASE)
-                .find(url)
-                ?.groupValues
-                ?.getOrNull(1)
-                ?.toIntOrNull()
-            val maxListedRes = obj.optStringClean("resolutions")
-                .split(',')
-                .mapNotNull { it.trim().toIntOrNull() }
-                .maxOrNull()
-            val resolvedRes = resFromPath ?: maxListedRes ?: 480
-
-            streams.add(
-                StreamResource(
-                    resourceId = obj.optStringClean("id"),
-                    url = url,
-                    title = subjectTitle,
-                    resolution = resolvedRes,
-                    codec = obj.optStringClean("codecName"),
-                    season = season.coerceAtLeast(0),
-                    episode = episode.coerceAtLeast(0),
-                    durationSeconds = obj.optIntSafe("duration"),
-                    sizeBytes = obj.optLongSafe("size"),
-                    headers = headers,
-                ),
-            )
         }
-        return streams
+
+        parsePlayInfoArray(data.optJSONArray("streams"), defaultCodec = "")
+        parsePlayInfoArray(data.optJSONArray("dash"), defaultCodec = "dash")
+        return streams.distinctBy { "${it.url}_${it.resolution}" }
     }
 
     suspend fun fetchCaptions(subjectId: String, resourceId: String): List<SubtitleTrack> {

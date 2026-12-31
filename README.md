@@ -26,7 +26,8 @@ Developed by **Auris Daniel** ([@daniel-17gr](https://github.com/daniel-17gr)).
   - In-player **Volume Control** drawer (`-10%`, `+10%`, `Mute`, quick presets) + vertical swipe brightness/volume gestures & double-tap ±10s seek.
   - Live **Subtitle Styling** (Size, Color, Background, Position) + **Sync Offset** (`-0.5s` / `Reset` / `+0.5s`).
   - In-player **Episodes & Seasons** drawer, floating **Next Episode** pill in the final 45s, and 10-second Up Next autoplay.
-  - **Sleep Timer** (`Off`, `15m`, `30m`, `45m`, `1h`, `1h 30m`, `2h`, `3h`, `4h`), Speed (`0.5x–2.0x`), Quality & Decoder Mode, and Aspect Ratio (`Fit / Zoom / Stretch`).
+  - **Sleep Timer** (`Off`, `15m`, `30m`, `45m`, `1h`, `1h 30m`, `2h`, `3h`, `4h`), Speed (`0.5x–2.0x`), Quality & Adaptive DASH/HLS Track Selection, Decoder Mode, and Aspect Ratio (`Fit / Zoom / Stretch`).
+- **Self-Hosted Jellyfin Integration**: Connect your own **Jellyfin** server in **Settings → Advanced → Source Mode** (via Username/Password sign-in or API Key) for reliable **1080p/4K Direct Play**, adaptive HLS transcoding fallback, full catalog/search/seasons support, and VTT subtitles.
 - **TV Remote Quick Menu, In-App GitHub Updater & Crash Diagnostics**: Press `MENU` anywhere for a focus-isolated quick drawer (`←` or `Back` closes cleanly), check/download/install newer APK releases directly from **Settings → About**, and view local **Crash Diagnostics** logs right on the TV.
 - **Optimized for Low-RAM Android TV**: Hardened R8 code & resource shrinking, zero-relayout overlay navigation rail, isolated timer/hero state flows, lean 10% RAM Coil `RGB_565` software image decoding with `onTrimMemory` eviction, parallel API loading, and 10-minute TTL caching.
 

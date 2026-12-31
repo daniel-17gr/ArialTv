@@ -162,6 +162,56 @@ private data class EmbeddedAudioTrack(
     val isSelected: Boolean,
 )
 
+private data class EmbeddedVideoTrack(
+    val trackGroup: TrackGroup,
+    val trackIndex: Int,
+    val height: Int,
+    val bitrate: Int,
+    val label: String,
+    val detail: String,
+    val isSelected: Boolean,
+)
+
+private fun extractVideoTracks(tracks: Tracks): List<EmbeddedVideoTrack> {
+    val result = mutableListOf<EmbeddedVideoTrack>()
+    for (group in tracks.groups) {
+        if (group.type != C.TRACK_TYPE_VIDEO) continue
+        for (i in 0 until group.length) {
+            if (!group.isTrackSupported(i)) continue
+            val fmt = group.getTrackFormat(i)
+            val height = fmt.height.takeIf { it > 0 } ?: continue
+            val bitrate = fmt.bitrate.takeIf { it > 0 } ?: 0
+            val label = if (height >= 2000) "4K (${height}p)" else "${height}p"
+            val detail = buildList {
+                if (bitrate > 0) {
+                    val mbps = bitrate / 1_000_000.0
+                    add(String.format(Locale.US, "%.1f Mbps", mbps))
+                }
+                val codec = fmt.codecs.orEmpty().lowercase(Locale.US)
+                when {
+                    codec.startsWith("avc") -> add("H.264")
+                    codec.startsWith("hev") || codec.startsWith("hvc") -> add("HEVC")
+                    codec.startsWith("av01") -> add("AV1")
+                }
+            }.joinToString(" · ")
+            result.add(
+                EmbeddedVideoTrack(
+                    trackGroup = group.mediaTrackGroup,
+                    trackIndex = i,
+                    height = height,
+                    bitrate = bitrate,
+                    label = label,
+                    detail = detail,
+                    isSelected = group.isTrackSelected(i),
+                ),
+            )
+        }
+    }
+    return result
+        .sortedWith(compareByDescending<EmbeddedVideoTrack> { it.height }.thenByDescending { it.bitrate })
+        .distinctBy { "${it.height}_${it.bitrate / 500_000}" }
+}
+
 private fun extractAudioTracks(tracks: Tracks): List<EmbeddedAudioTrack> {
     val result = mutableListOf<EmbeddedAudioTrack>()
     var counter = 1
@@ -304,6 +354,8 @@ fun PlayerScreen(
     var playbackError by remember { mutableStateOf<String?>(null) }
     var recoveryToast by remember { mutableStateOf<String?>(null) }
     var embeddedAudioTracks by remember(episodeKey) { mutableStateOf<List<EmbeddedAudioTrack>>(emptyList()) }
+    var embeddedVideoTracks by remember(episodeKey) { mutableStateOf<List<EmbeddedVideoTrack>>(emptyList()) }
+    var manualVideoTrackOverride by remember(episodeKey) { mutableStateOf(false) }
 
     // Software decoder fallback state (rebuilds ExoPlayer cleanly without crashing)
     var preferSoftwareDecoder by remember(episodeKey) { mutableStateOf(false) }
@@ -468,6 +520,7 @@ fun PlayerScreen(
 
             override fun onTracksChanged(tracks: Tracks) {
                 embeddedAudioTracks = runCatching { extractAudioTracks(tracks) }.getOrDefault(emptyList())
+                embeddedVideoTracks = runCatching { extractVideoTracks(tracks) }.getOrDefault(emptyList())
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -612,6 +665,11 @@ fun PlayerScreen(
                 mediaItemBuilder.setSubtitleConfigurations(listOf(subConfig))
             }
 
+            manualVideoTrackOverride = false
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                .buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                .build()
             exoPlayer.setMediaItem(mediaItemBuilder.build(), resumeAt)
             exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
             exoPlayer.volume = if (isMuted) 0f else volumeLevel
@@ -2007,6 +2065,55 @@ fun PlayerScreen(
                                         wakeControls()
                                     },
                                 )
+                            }
+                            if (embeddedVideoTracks.size > 1) {
+                                item {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("ADAPTIVE STREAM QUALITY", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+                                }
+                                item {
+                                    DrawerRow(
+                                        title = "Auto (Adaptive)",
+                                        trailing = "ABR",
+                                        selected = !manualVideoTrackOverride,
+                                        onClick = {
+                                            runCatching {
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                    .buildUpon()
+                                                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                                    .build()
+                                                manualVideoTrackOverride = false
+                                                recoveryToast = "Adaptive quality: Auto"
+                                            }
+                                            activeDrawer = PlayerDrawer.NONE
+                                            wakeControls()
+                                        },
+                                    )
+                                }
+                                itemsIndexed(
+                                    items = embeddedVideoTracks,
+                                    key = { idx, vt -> "vt_${idx}_${vt.height}_${vt.bitrate}" },
+                                ) { _, track ->
+                                    DrawerRow(
+                                        title = track.label,
+                                        trailing = track.detail,
+                                        selected = manualVideoTrackOverride && track.isSelected,
+                                        onClick = {
+                                            runCatching {
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                    .buildUpon()
+                                                    .setOverrideForType(
+                                                        TrackSelectionOverride(track.trackGroup, track.trackIndex),
+                                                    )
+                                                    .build()
+                                                manualVideoTrackOverride = true
+                                                recoveryToast = "Quality locked to ${track.label}"
+                                            }
+                                            activeDrawer = PlayerDrawer.NONE
+                                            wakeControls()
+                                        },
+                                    )
+                                }
                             }
                             item {
                                 Spacer(Modifier.height(6.dp))

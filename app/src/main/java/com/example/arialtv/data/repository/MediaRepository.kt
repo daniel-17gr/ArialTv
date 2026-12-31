@@ -17,6 +17,8 @@ import com.example.arialtv.data.model.ResolvedPlayback
 import com.example.arialtv.data.model.SeasonInfo
 import com.example.arialtv.data.model.StreamResource
 import com.example.arialtv.data.model.TrendingSearchRank
+import com.example.arialtv.data.jellyfin.JellyfinAuthResult
+import com.example.arialtv.data.jellyfin.JellyfinClient
 import com.example.arialtv.data.moviebox.MovieBoxApiException
 import com.example.arialtv.data.moviebox.MovieBoxBridgeClient
 import com.example.arialtv.data.moviebox.MovieBoxV3Client
@@ -29,6 +31,7 @@ import kotlin.math.abs
 class MediaRepository(
     private val v3Client: MovieBoxV3Client = MovieBoxV3Client(),
     private val bridgeClient: MovieBoxBridgeClient = MovieBoxBridgeClient(),
+    private val jellyfinClient: JellyfinClient = JellyfinClient(),
 ) {
     private data class CacheEntry<T>(val value: T, val storedAtMs: Long)
 
@@ -57,7 +60,14 @@ class MediaRepository(
     private fun syncClientConfig(settings: AppSettings) {
         v3Client.setLanguage(settings.language)
         v3Client.setTimeoutSeconds(settings.networkTimeoutSeconds)
+        jellyfinClient.setTimeoutSeconds(settings.networkTimeoutSeconds)
     }
+
+    suspend fun authenticateJellyfin(
+        serverUrl: String,
+        username: String,
+        password: String,
+    ): JellyfinAuthResult = jellyfinClient.authenticateByName(serverUrl, username, password)
 
     private suspend inline fun <T> safeCall(crossinline block: suspend () -> T): T? {
         return try {
@@ -330,6 +340,17 @@ class MediaRepository(
                 )
             }
 
+            ConnectionMode.JELLYFIN -> {
+                val raw = jellyfinClient.fetchHome(settings)
+                raw.copy(
+                    featured = raw.featured.cleanPlayable(filterAdult),
+                    rows = raw.rows.mapNotNull { row ->
+                        val items = row.items.cleanPlayable(filterAdult)
+                        if (items.isEmpty()) null else row.copy(items = items)
+                    },
+                )
+            }
+
             ConnectionMode.CUSTOM_BRIDGE -> {
                 val raw = bridgeClient.fetchHome(settings.bridgeBaseUrl)
                 raw.copy(
@@ -531,6 +552,17 @@ class MediaRepository(
                 }
             }
 
+            ConnectionMode.JELLYFIN -> {
+                val raw = jellyfinClient.fetchTypedCatalog(settings, isSeries = false)
+                raw.copy(
+                    featured = raw.featured.cleanPlayable(filterAdult),
+                    rows = raw.rows.mapNotNull { row ->
+                        val items = row.items.cleanPlayable(filterAdult)
+                        if (items.isEmpty()) null else row.copy(items = items)
+                    },
+                )
+            }
+
             ConnectionMode.CUSTOM_BRIDGE -> {
                 val home = bridgeClient.fetchHome(settings.bridgeBaseUrl)
                 filterCatalogByType(home, isSeries = false, filterAdult = filterAdult)
@@ -713,6 +745,17 @@ class MediaRepository(
                 )
             }
 
+            ConnectionMode.JELLYFIN -> {
+                val raw = jellyfinClient.fetchTypedCatalog(settings, isSeries = true)
+                raw.copy(
+                    featured = raw.featured.cleanPlayable(filterAdult),
+                    rows = raw.rows.mapNotNull { row ->
+                        val items = row.items.cleanPlayable(filterAdult)
+                        if (items.isEmpty()) null else row.copy(items = items)
+                    },
+                )
+            }
+
             ConnectionMode.CUSTOM_BRIDGE -> {
                 val home = bridgeClient.fetchHome(settings.bridgeBaseUrl)
                 filterCatalogByType(home, isSeries = true, filterAdult = filterAdult)
@@ -783,8 +826,16 @@ class MediaRepository(
         anchor: MediaItem,
     ): List<MediaItem> {
         syncClientConfig(settings)
-        if (settings.connectionMode != ConnectionMode.STANDALONE_V3) return emptyList()
         val filterAdult = settings.adultFilterEnabled
+        if (settings.connectionMode == ConnectionMode.JELLYFIN) {
+            return safeCall {
+                jellyfinClient.fetchSimilarItems(settings, anchor)
+                    .cleanPlayable(filterAdult)
+                    .filter { it.id != anchor.id }
+                    .take(12)
+            }.orEmpty()
+        }
+        if (settings.connectionMode != ConnectionMode.STANDALONE_V3) return emptyList()
         val primaryGenre = anchor.genre
             .split(',', '/', '|')
             .map { it.trim() }
@@ -823,6 +874,7 @@ class MediaRepository(
         }
         val raw = when (settings.connectionMode) {
             ConnectionMode.STANDALONE_V3 -> v3Client.fetchSearchRank()
+            ConnectionMode.JELLYFIN -> jellyfinClient.fetchTrendingSearch(settings)
             ConnectionMode.CUSTOM_BRIDGE -> TrendingSearchRank()
         }
         val cleaned = TrendingSearchRank(
@@ -849,6 +901,18 @@ class MediaRepository(
         syncClientConfig(settings)
         if (settings.connectionMode == ConnectionMode.CUSTOM_BRIDGE) {
             return FilteredCatalogPage(emptyList(), page = 1, hasMore = false, totalCount = 0)
+        }
+        if (settings.connectionMode == ConnectionMode.JELLYFIN) {
+            val rawPage = jellyfinClient.fetchFilteredCatalog(
+                settings = settings,
+                channelId = channelId,
+                genre = genre,
+                year = year,
+                sort = sort,
+                page = page,
+                perPage = perPage,
+            )
+            return rawPage.copy(items = rawPage.items.cleanPlayable(settings.adultFilterEnabled))
         }
         val apiSort = if (sort.equals("TopRated", ignoreCase = true)) "Hottest" else sort
         val rawPage = v3Client.fetchFilteredList(
@@ -897,6 +961,7 @@ class MediaRepository(
         syncClientConfig(settings)
         val raw = when (settings.connectionMode) {
             ConnectionMode.STANDALONE_V3 -> v3Client.search(query = query, subjectType = subjectType, perPage = perPage)
+            ConnectionMode.JELLYFIN -> jellyfinClient.search(settings = settings, query = query, subjectType = subjectType, perPage = perPage)
             ConnectionMode.CUSTOM_BRIDGE -> {
                 val all = bridgeClient.search(settings.bridgeBaseUrl, query)
                 val filtered = if (subjectType == 0) all else all.filter { it.subjectType == subjectType }
@@ -930,6 +995,7 @@ class MediaRepository(
                     ),
                 )
             }
+            ConnectionMode.JELLYFIN -> jellyfinClient.fetchDetails(settings, item)
             ConnectionMode.CUSTOM_BRIDGE -> MediaDetails(item = item)
         }
         putFresh(detailsCache, cacheKey, resolved)
@@ -958,6 +1024,15 @@ class MediaRepository(
                 subjectId = explicitDubSubjectId ?: item.id,
                 season = season,
                 episode = episode,
+            )
+        }
+        if (settings.connectionMode == ConnectionMode.JELLYFIN) {
+            return@coroutineScope jellyfinClient.resolvePlayback(
+                settings = settings,
+                item = item,
+                season = season,
+                episode = episode,
+                requestedResolution = requestedResolution,
             )
         }
 
@@ -1037,13 +1112,14 @@ class MediaRepository(
         val resolutionsToProbe = buildList {
             if (requestedResolution != null && requestedResolution != queryRes && requestedResolution in availableResolutions) {
                 add(requestedResolution)
-            } else if (settings.preferredQuality.resolution == 2160 && 2160 in availableResolutions) {
+            } else if (settings.preferredQuality.resolution == 2160 && 2160 in availableResolutions && queryRes != 2160) {
                 add(2160)
             }
-            if (item.isSeries && availableResolutions.size > 1) {
-                val secondary = availableResolutions.firstOrNull { it != queryRes && it in listOf(1080, 720, 480) }
-                if (secondary != null && secondary !in this) {
-                    add(secondary)
+            // Probe additional advertised resolutions for both movies and series so all available qualities
+            // (e.g. 1080p, 720p, 480p) are surfaced in the Quality picker and eligible for best-stream selection.
+            for (candidate in listOf(2160, 1080, 720, 480)) {
+                if (candidate != queryRes && candidate in availableResolutions && candidate !in this) {
+                    add(candidate)
                 }
             }
         }
@@ -1088,29 +1164,32 @@ class MediaRepository(
             }
         }
 
-        val uniqueStreams = collectedStreams
-            .distinctBy { "${it.url}_${it.resolution}_${it.season}_${it.episode}" }
-            .ifEmpty {
-                safeCall {
-                    v3Client.fetchPlayInfoFallback(
-                        subjectId = resolvedSubjectId,
-                        season = targetSeason,
-                        episode = targetEpisode,
-                    )
-                }.orEmpty().ifEmpty {
-                    if (resolvedSubjectId != item.id) {
-                        safeCall {
-                            v3Client.fetchPlayInfoFallback(
-                                subjectId = item.id,
-                                season = targetSeason,
-                                episode = targetEpisode,
-                            )
-                        }.orEmpty()
-                    } else {
-                        emptyList()
-                    }
+        val hasTargetOrHd = collectedStreams.any { it.resolution >= minOf(targetResolution, 720) }
+        if (collectedStreams.isEmpty() || !hasTargetOrHd) {
+            val fallbackStreams = safeCall {
+                v3Client.fetchPlayInfoFallback(
+                    subjectId = resolvedSubjectId,
+                    season = targetSeason,
+                    episode = targetEpisode,
+                )
+            }.orEmpty().ifEmpty {
+                if (resolvedSubjectId != item.id) {
+                    safeCall {
+                        v3Client.fetchPlayInfoFallback(
+                            subjectId = item.id,
+                            season = targetSeason,
+                            episode = targetEpisode,
+                        )
+                    }.orEmpty()
+                } else {
+                    emptyList()
                 }
             }
+            collectedStreams.addAll(fallbackStreams)
+        }
+
+        val uniqueStreams = collectedStreams
+            .distinctBy { "${it.url}_${it.resolution}_${it.season}_${it.episode}" }
         if (uniqueStreams.isEmpty()) {
             throw MovieBoxApiException("No playable streams were found for \"${item.title}\".")
         }
@@ -1159,6 +1238,7 @@ class MediaRepository(
         syncClientConfig(settings)
         return when (settings.connectionMode) {
             ConnectionMode.STANDALONE_V3 -> v3Client.testConnection()
+            ConnectionMode.JELLYFIN -> jellyfinClient.testConnection(settings)
             ConnectionMode.CUSTOM_BRIDGE -> bridgeClient.testConnection(settings.bridgeBaseUrl)
         }
     }

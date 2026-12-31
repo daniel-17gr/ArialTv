@@ -133,6 +133,8 @@ data class PlayerUiState(
 data class SettingsUiState(
     val isTesting: Boolean = false,
     val testResult: ConnectionTestResult? = null,
+    val isSigningInJellyfin: Boolean = false,
+    val jellyfinAuthMessage: String? = null,
     val isCheckingUpdate: Boolean = false,
     val updateStatusMessage: String? = null,
     val availableUpdate: GithubReleaseInfo? = null,
@@ -1094,7 +1096,7 @@ class ArialTvViewModel(application: Application) : AndroidViewModel(application)
         val settings = _uiState.value.settings
         playerJob = viewModelScope.launch(safeHandler) {
             try {
-                val seasons = if (dest.item.isSeries && dest.seasonsMeta.isEmpty() && settings.connectionMode == ConnectionMode.STANDALONE_V3) {
+                val seasons = if (dest.item.isSeries && dest.seasonsMeta.isEmpty() && settings.connectionMode != ConnectionMode.CUSTOM_BRIDGE) {
                     runCatching { repository.fetchDetails(settings, dest.item).seasons }.getOrDefault(emptyList())
                 } else {
                     dest.seasonsMeta
@@ -1277,6 +1279,86 @@ class ArialTvViewModel(application: Application) : AndroidViewModel(application)
 
     fun updateBridgeBaseUrl(url: String) {
         updateSettings { it.copy(bridgeBaseUrl = url) }
+    }
+
+    fun updateJellyfinServerUrl(url: String) {
+        updateSettings { it.copy(jellyfinServerUrl = url) }
+    }
+
+    fun updateJellyfinApiKey(apiKey: String) {
+        updateSettings { it.copy(jellyfinApiKey = apiKey) }
+    }
+
+    fun updateJellyfinUserId(userId: String) {
+        updateSettings { it.copy(jellyfinUserId = userId) }
+    }
+
+    fun signInToJellyfin(serverUrl: String, username: String, password: String) {
+        if (_uiState.value.settingsState.isSigningInJellyfin) return
+        _uiState.update {
+            it.copy(
+                settingsState = it.settingsState.copy(
+                    isSigningInJellyfin = true,
+                    jellyfinAuthMessage = "Signing in to Jellyfin...",
+                ),
+            )
+        }
+        viewModelScope.launch(safeHandler) {
+            try {
+                val auth = repository.authenticateJellyfin(serverUrl, username, password)
+                updateSettings {
+                    it.copy(
+                        connectionMode = ConnectionMode.JELLYFIN,
+                        jellyfinServerUrl = serverUrl.trim(),
+                        jellyfinApiKey = auth.accessToken,
+                        jellyfinUserId = auth.userId,
+                        jellyfinUsername = auth.username,
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        settingsState = it.settingsState.copy(
+                            isSigningInJellyfin = false,
+                            jellyfinAuthMessage = "Signed in as ${auth.username} on ${auth.serverName}",
+                        ),
+                    )
+                }
+                showToast("Jellyfin connected (${auth.serverName})")
+                invalidateCatalogs()
+                runConnectionTest()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        settingsState = it.settingsState.copy(
+                            isSigningInJellyfin = false,
+                            jellyfinAuthMessage = e.message ?: "Jellyfin sign-in failed",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun signOutJellyfin() {
+        updateSettings {
+            it.copy(
+                jellyfinApiKey = "",
+                jellyfinUserId = "",
+                jellyfinUsername = "",
+            )
+        }
+        _uiState.update {
+            it.copy(
+                settingsState = it.settingsState.copy(
+                    jellyfinAuthMessage = "Signed out of Jellyfin",
+                    testResult = null,
+                ),
+            )
+        }
+        showToast("Jellyfin credentials cleared")
+        invalidateCatalogs()
     }
 
     fun updateLanguage(language: CatalogLanguage) {

@@ -27,6 +27,10 @@ class AppPreferences(context: Context) {
     fun loadSettings(): AppSettings = AppSettings(
         connectionMode = ConnectionMode.fromId(prefs.getString(KEY_MODE, null)),
         bridgeBaseUrl = prefs.getString(KEY_BRIDGE_URL, "http://10.0.2.2:8000") ?: "http://10.0.2.2:8000",
+        jellyfinServerUrl = prefs.getString(KEY_JELLYFIN_URL, "") ?: "",
+        jellyfinApiKey = prefs.getString(KEY_JELLYFIN_API_KEY, "") ?: "",
+        jellyfinUserId = prefs.getString(KEY_JELLYFIN_USER_ID, "") ?: "",
+        jellyfinUsername = prefs.getString(KEY_JELLYFIN_USERNAME, "") ?: "",
         language = CatalogLanguage.fromCode(prefs.getString(KEY_LANGUAGE, null)),
         preferredAudioLanguage = PreferredAudioLanguage.fromId(prefs.getString(KEY_AUDIO_LANGUAGE, null)),
         preferredQuality = PreferredQuality.fromResolution(prefs.getInt(KEY_QUALITY, 2160)),
@@ -49,6 +53,10 @@ class AppPreferences(context: Context) {
         prefs.edit()
             .putString(KEY_MODE, settings.connectionMode.id)
             .putString(KEY_BRIDGE_URL, settings.bridgeBaseUrl.trim())
+            .putString(KEY_JELLYFIN_URL, settings.jellyfinServerUrl.trim())
+            .putString(KEY_JELLYFIN_API_KEY, settings.jellyfinApiKey.trim())
+            .putString(KEY_JELLYFIN_USER_ID, settings.jellyfinUserId.trim())
+            .putString(KEY_JELLYFIN_USERNAME, settings.jellyfinUsername.trim())
             .putString(KEY_LANGUAGE, settings.language.code)
             .putString(KEY_AUDIO_LANGUAGE, settings.preferredAudioLanguage.id)
             .putInt(KEY_QUALITY, settings.preferredQuality.resolution)
@@ -280,6 +288,10 @@ class AppPreferences(context: Context) {
         private const val PREFS_NAME = "arial_tv_prefs"
         private const val KEY_MODE = "connection_mode"
         private const val KEY_BRIDGE_URL = "bridge_base_url"
+        private const val KEY_JELLYFIN_URL = "jellyfin_server_url"
+        private const val KEY_JELLYFIN_API_KEY = "jellyfin_api_key"
+        private const val KEY_JELLYFIN_USER_ID = "jellyfin_user_id"
+        private const val KEY_JELLYFIN_USERNAME = "jellyfin_username"
         private const val KEY_LANGUAGE = "catalog_language"
         private const val KEY_AUDIO_LANGUAGE = "preferred_audio_language"
         private const val KEY_QUALITY = "preferred_quality"

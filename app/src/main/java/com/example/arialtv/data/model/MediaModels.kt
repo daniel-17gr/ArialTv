@@ -40,6 +40,7 @@ enum class CatalogLanguage(
 @Immutable
 enum class ConnectionMode(val id: String, val label: String) {
     STANDALONE_V3("standalone", "Direct"),
+    JELLYFIN("jellyfin", "Jellyfin"),
     CUSTOM_BRIDGE("bridge", "Custom Server");
 
     companion object {
@@ -167,6 +168,10 @@ enum class PreferredAudioLanguage(
 data class AppSettings(
     val connectionMode: ConnectionMode = ConnectionMode.STANDALONE_V3,
     val bridgeBaseUrl: String = "http://10.0.2.2:8000",
+    val jellyfinServerUrl: String = "",
+    val jellyfinApiKey: String = "",
+    val jellyfinUserId: String = "",
+    val jellyfinUsername: String = "",
     val language: CatalogLanguage = CatalogLanguage.ENGLISH,
     val preferredAudioLanguage: PreferredAudioLanguage = PreferredAudioLanguage.ORIGINAL,
     val preferredQuality: PreferredQuality = PreferredQuality.AUTO_BEST,
@@ -387,7 +392,7 @@ data class ConnectionTestResult(
 
 object AppMetadata {
     const val APP_NAME = "Arial TV"
-    const val VERSION_NAME = "1.7.2"
+    const val VERSION_NAME = "1.8.0"
     const val DEVELOPER_NAME = "Auris Daniel"
     const val GITHUB_HANDLE = "github.com/daniel-17gr"
     const val GITHUB_REPO_URL = "https://github.com/daniel-17gr/ArialTv"

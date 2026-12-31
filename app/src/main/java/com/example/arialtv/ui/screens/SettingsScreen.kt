@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -106,6 +108,11 @@ fun SettingsScreen(
     sleepTimerMinutes: Int,
     onModeChange: (ConnectionMode) -> Unit,
     onBridgeUrlChange: (String) -> Unit,
+    onJellyfinUrlChange: (String) -> Unit,
+    onJellyfinApiKeyChange: (String) -> Unit,
+    onJellyfinUserIdChange: (String) -> Unit,
+    onJellyfinSignIn: (serverUrl: String, username: String, password: String) -> Unit,
+    onJellyfinSignOut: () -> Unit,
     onLanguageChange: (CatalogLanguage) -> Unit,
     onPreferredAudioChange: (PreferredAudioLanguage) -> Unit,
     onAdultFilterChange: (Boolean) -> Unit,
@@ -194,6 +201,11 @@ fun SettingsScreen(
                         sleepTimerMinutes = sleepTimerMinutes,
                         onModeChange = onModeChange,
                         onBridgeUrlChange = onBridgeUrlChange,
+                        onJellyfinUrlChange = onJellyfinUrlChange,
+                        onJellyfinApiKeyChange = onJellyfinApiKeyChange,
+                        onJellyfinUserIdChange = onJellyfinUserIdChange,
+                        onJellyfinSignIn = onJellyfinSignIn,
+                        onJellyfinSignOut = onJellyfinSignOut,
                         onLanguageChange = onLanguageChange,
                         onPreferredAudioChange = onPreferredAudioChange,
                         onAdultFilterChange = onAdultFilterChange,
@@ -241,6 +253,11 @@ fun SettingsScreen(
                     sleepTimerMinutes = sleepTimerMinutes,
                     onModeChange = onModeChange,
                     onBridgeUrlChange = onBridgeUrlChange,
+                    onJellyfinUrlChange = onJellyfinUrlChange,
+                    onJellyfinApiKeyChange = onJellyfinApiKeyChange,
+                    onJellyfinUserIdChange = onJellyfinUserIdChange,
+                    onJellyfinSignIn = onJellyfinSignIn,
+                    onJellyfinSignOut = onJellyfinSignOut,
                     onLanguageChange = onLanguageChange,
                     onPreferredAudioChange = onPreferredAudioChange,
                     onAdultFilterChange = onAdultFilterChange,
@@ -281,6 +298,11 @@ private fun SettingsSectionDetail(
     sleepTimerMinutes: Int,
     onModeChange: (ConnectionMode) -> Unit,
     onBridgeUrlChange: (String) -> Unit,
+    onJellyfinUrlChange: (String) -> Unit,
+    onJellyfinApiKeyChange: (String) -> Unit,
+    onJellyfinUserIdChange: (String) -> Unit,
+    onJellyfinSignIn: (serverUrl: String, username: String, password: String) -> Unit,
+    onJellyfinSignOut: () -> Unit,
     onLanguageChange: (CatalogLanguage) -> Unit,
     onPreferredAudioChange: (PreferredAudioLanguage) -> Unit,
     onAdultFilterChange: (Boolean) -> Unit,
@@ -303,6 +325,9 @@ private fun SettingsSectionDetail(
     modifier: Modifier = Modifier,
 ) {
     var urlInputFocused by remember { mutableStateOf(false) }
+    var jellyfinAuthByPassword by remember { mutableStateOf(true) }
+    var jellyfinUsernameInput by remember(settings.jellyfinUsername) { mutableStateOf(settings.jellyfinUsername) }
+    var jellyfinPasswordInput by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = modifier,
@@ -545,9 +570,12 @@ private fun SettingsSectionDetail(
                     }
                 }
                 item {
-                    SettingGroup(title = "Source Mode") {
+                    SettingGroup(
+                        title = "Source Mode",
+                        subtitle = "Use Direct mode, connect your own Jellyfin server for full 1080p/4K streaming, or use a Custom Server bridge.",
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ConnectionMode.entries.forEach { mode ->
                                     SettingsPill(mode.label, settings.connectionMode == mode) { onModeChange(mode) }
                                 }
@@ -574,6 +602,110 @@ private fun SettingsSectionDetail(
                                     )
                                 }
                             }
+                            if (settings.connectionMode == ConnectionMode.JELLYFIN) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SettingsTextField(
+                                        label = "JELLYFIN SERVER URL",
+                                        value = settings.jellyfinServerUrl,
+                                        placeholder = "http://192.168.1.50:8096",
+                                        onValueChange = onJellyfinUrlChange,
+                                    )
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        SettingsPill("Username & Password", jellyfinAuthByPassword) {
+                                            jellyfinAuthByPassword = true
+                                        }
+                                        SettingsPill("API Key", !jellyfinAuthByPassword) {
+                                            jellyfinAuthByPassword = false
+                                        }
+                                    }
+
+                                    if (jellyfinAuthByPassword) {
+                                        SettingsTextField(
+                                            label = "USERNAME",
+                                            value = jellyfinUsernameInput,
+                                            placeholder = "Jellyfin username",
+                                            onValueChange = { jellyfinUsernameInput = it },
+                                        )
+                                        SettingsTextField(
+                                            label = "PASSWORD",
+                                            value = jellyfinPasswordInput,
+                                            placeholder = "Jellyfin password",
+                                            isPassword = true,
+                                            onValueChange = { jellyfinPasswordInput = it },
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            SettingsPill(
+                                                label = if (settingsUiState.isSigningInJellyfin) "Signing In..." else "Sign In & Connect",
+                                                selected = true,
+                                                onClick = {
+                                                    onJellyfinSignIn(
+                                                        settings.jellyfinServerUrl,
+                                                        jellyfinUsernameInput,
+                                                        jellyfinPasswordInput,
+                                                    )
+                                                },
+                                            )
+                                            if (settings.jellyfinApiKey.isNotBlank()) {
+                                                SettingsPill(
+                                                    label = "Sign Out",
+                                                    selected = false,
+                                                    destructive = true,
+                                                    onClick = {
+                                                        jellyfinPasswordInput = ""
+                                                        onJellyfinSignOut()
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        SettingsTextField(
+                                            label = "API KEY / ACCESS TOKEN",
+                                            value = settings.jellyfinApiKey,
+                                            placeholder = "Paste Jellyfin API key from Dashboard → API Keys",
+                                            onValueChange = onJellyfinApiKeyChange,
+                                        )
+                                        SettingsTextField(
+                                            label = "USER ID (OPTIONAL)",
+                                            value = settings.jellyfinUserId,
+                                            placeholder = "Auto-detected if left blank",
+                                            onValueChange = onJellyfinUserIdChange,
+                                        )
+                                    }
+
+                                    if (settings.jellyfinApiKey.isNotBlank()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(StatusGreen),
+                                            )
+                                            val who = settings.jellyfinUsername.ifBlank { "API Key" }
+                                            Text(
+                                                text = "Credentials saved ($who)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = InkSecondary,
+                                            )
+                                        }
+                                    }
+
+                                    val authMsg = settingsUiState.jellyfinAuthMessage
+                                    if (!authMsg.isNullOrBlank()) {
+                                        Text(
+                                            text = authMsg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = InkSecondary,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -598,7 +730,11 @@ private fun SettingsSectionDetail(
                                             .background(if (res.success) StatusGreen else SignalRed),
                                     )
                                     Text(
-                                        text = if (res.success) "Online · ${res.latencyMs}ms" else "Offline · Try again",
+                                        text = if (res.success) {
+                                            "${res.message.ifBlank { "Online" }} · ${res.latencyMs}ms"
+                                        } else {
+                                            res.message.ifBlank { "Offline · Try again" }
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = InkSecondary,
                                     )
@@ -810,6 +946,54 @@ private fun SettingGroup(
             }
         }
         content()
+    }
+}
+
+@Composable
+private fun SettingsTextField(
+    label: String,
+    value: String,
+    placeholder: String,
+    isPassword: Boolean = false,
+    onValueChange: (String) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = InkMuted,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (focused) SurfaceElevated else CanvasBlack)
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = PureWhite),
+                cursorBrush = SolidColor(SignalRed),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused },
+            )
+        }
     }
 }
 
