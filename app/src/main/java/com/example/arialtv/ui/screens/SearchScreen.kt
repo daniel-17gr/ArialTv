@@ -174,10 +174,20 @@ fun SearchScreen(
                                 .focusRequester(searchInputFocus)
                                 .onFocusChanged { inputFocused = it.isFocused }
                                 .onPreviewKeyEvent { keyEvent ->
-                                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                                        keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
-                                    ) {
-                                        runCatching { activeFilterRequester.requestFocus() }.isSuccess
+                                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                        when (keyEvent.nativeKeyEvent.keyCode) {
+                                            KeyEvent.KEYCODE_DPAD_DOWN ->
+                                                runCatching { activeFilterRequester.requestFocus() }.isSuccess
+                                            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                                if (searchState.query.isNotBlank()) {
+                                                    onSearchSubmit(searchState.query)
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            }
+                                            else -> false
+                                        }
                                     } else {
                                         false
                                     }
@@ -186,7 +196,10 @@ fun SearchScreen(
                     }
                     if (searchState.query.isNotEmpty()) {
                         Surface(
-                            onClick = { onQueryChange("") },
+                            onClick = {
+                                onQueryChange("")
+                                runCatching { searchInputFocus.requestFocus() }
+                            },
                             shape = ClickableSurfaceDefaults.shape(CircleShape),
                             colors = ClickableSurfaceDefaults.colors(
                                 containerColor = SurfaceElevated,

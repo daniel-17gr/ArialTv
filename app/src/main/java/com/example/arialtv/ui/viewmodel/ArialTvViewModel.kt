@@ -688,19 +688,22 @@ class ArialTvViewModel(application: Application) : AndroidViewModel(application)
     // --- Search, Live Suggestions & Search History ---
 
     fun updateSearchQuery(query: String) {
+        val trimmed = query.trim()
+        searchJob?.cancel()
+        suggestJob?.cancel()
         _uiState.update {
             it.copy(
                 searchState = it.searchState.copy(
                     query = query,
-                    hasSearched = if (query.isBlank()) false else it.searchState.hasSearched,
-                    results = if (query.isBlank()) emptyList() else it.searchState.results,
-                    suggestions = if (query.trim().length < 2) emptyList() else it.searchState.suggestions,
-                    isSuggesting = query.trim().length >= 2,
+                    hasSearched = false,
+                    isLoading = false,
+                    error = null,
+                    results = if (trimmed.isEmpty()) emptyList() else it.searchState.results,
+                    suggestions = if (trimmed.length < 2) emptyList() else it.searchState.suggestions,
+                    isSuggesting = trimmed.length >= 2,
                 ),
             )
         }
-        suggestJob?.cancel()
-        val trimmed = query.trim()
         if (trimmed.length < 2) return
 
         val settings = _uiState.value.settings
@@ -710,7 +713,7 @@ class ArialTvViewModel(application: Application) : AndroidViewModel(application)
             try {
                 val items = repository.search(settings, trimmed, subjectType = filterType, perPage = 8)
                 _uiState.update {
-                    if (it.searchState.query.trim() == trimmed) {
+                    if (it.searchState.query.trim() == trimmed && !it.searchState.hasSearched) {
                         it.copy(
                             searchState = it.searchState.copy(
                                 suggestions = items.take(6),
@@ -725,7 +728,11 @@ class ArialTvViewModel(application: Application) : AndroidViewModel(application)
                 throw e
             } catch (_: Exception) {
                 _uiState.update {
-                    it.copy(searchState = it.searchState.copy(isSuggesting = false))
+                    if (it.searchState.query.trim() == trimmed) {
+                        it.copy(searchState = it.searchState.copy(isSuggesting = false))
+                    } else {
+                        it
+                    }
                 }
             }
         }
@@ -768,24 +775,32 @@ class ArialTvViewModel(application: Application) : AndroidViewModel(application)
             try {
                 val results = repository.search(settings, trimmed, subjectType = filterType)
                 _uiState.update {
-                    it.copy(
-                        searchState = it.searchState.copy(
-                            isLoading = false,
-                            results = results,
-                            error = null,
-                        ),
-                    )
+                    if (it.searchState.query.trim() == trimmed && it.searchState.selectedFilterType == filterType) {
+                        it.copy(
+                            searchState = it.searchState.copy(
+                                isLoading = false,
+                                results = results,
+                                error = null,
+                            ),
+                        )
+                    } else {
+                        it
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 _uiState.update {
-                    it.copy(
-                        searchState = it.searchState.copy(
-                            isLoading = false,
-                            error = "Search timed out. Try again.",
-                        ),
-                    )
+                    if (it.searchState.query.trim() == trimmed && it.searchState.selectedFilterType == filterType) {
+                        it.copy(
+                            searchState = it.searchState.copy(
+                                isLoading = false,
+                                error = "Search timed out. Try again.",
+                            ),
+                        )
+                    } else {
+                        it
+                    }
                 }
             }
         }
